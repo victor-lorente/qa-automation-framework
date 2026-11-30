@@ -14,6 +14,9 @@ __pycache__/
 reports/
 test-results/
 
+# Node tooling (Allure CLI), installed by `npm ci`
+node_modules/
+
 # OS / editors
 .DS_Store
 .idea/

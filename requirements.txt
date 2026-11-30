@@ -8,8 +8,12 @@ pytest-bdd==9.0.1
 # Playwright browser + APIRequestContext fixtures for pytest
 pytest-playwright==0.10.0
 playwright==1.65.2
-# HTML report (reports/report.html)
+# HTML report (reports/report.html): quick report, Python only
 pytest-html==4.2.0
+# Allure results for pytest-bdd (reports/allure-results). Never add allure-pytest too: they conflict.
+allure-pytest-bdd==2.16.2
+# Retries, used only in CI's remote suite and only for network errors (never for assertions)
+pytest-rerunfailures==16.7
 # Typed, validated configuration (core/config.py): env vars > .env > defaults
 pydantic==2.14.4
 pydantic-settings==2.16.3

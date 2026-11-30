@@ -1,0 +1,9 @@
+{
+  "name": "qa-automation-framework",
+  "private": true,
+  "description": "Node tooling for the test framework: only the Allure Report 3 CLI (no application code).",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "allure": "3.33.0"
+  }
+}

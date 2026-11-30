@@ -292,11 +292,33 @@ Rules:
   Still **do not commit, push or open PRs unless the user asks**.
 
 ## CI (GitHub Actions)
-- On every pull request to `develop` or `main`, and on push to `develop` and `main`:
-  `make install` + `make test-remote` (read-only, no Docker needed). This is the status
-  check required by branch protection.
-- Optional job: start RBP with Docker inside the runner and run `make test-local`.
-- Always upload `reports/` as an artifact (`if: always()`).
+Decision (Nov 2026, after research): **a hermetic gate plus an external monitor**, in a single
+`.github/workflows/ci.yml` (PRs and pushes to `develop`/`main`, nightly `17 4 * * *` UTC on
+`develop`, manual).
+- **`local-suite` = the only REQUIRED check**: `make install` + `make app-up` (SUT pinned by
+  digest in Docker on the runner) + `make test-local` (full suite incl. `@mutating`). A merge
+  only depends on what this repo controls. Never add an `if:` or path filters to it (a skipped
+  job reports success) and never rename it (the ruleset references the job name).
+- **`remote-suite` = NON-blocking monitor** of the public site (it follows RBP trunk and can
+  change without notice, as on 2026-11-26). One retry for transient infrastructure errors only
+  (`--reruns 1 --only-rerun TimeoutError|ECONNRESET|ETIMEDOUT|net::ERR_|"got 50[234] "`;
+  the 502 pattern matches `expect_status` messages, added after a Cloudflare 502 on 2026-11-30),
+  never for other assertion failures.
+- `publish-report`: Allure report of the remote suite to GitHub Pages, only from `develop`
+  (never from PRs); history restored from the published `history.jsonl` before generating.
+- Reports (pytest-html, Allure, container logs on failure) uploaded as artifacts, 7 days.
+- Least privilege: `contents: read` globally; `pages: write` + `id-token: write` only in
+  `publish-report`. Credentials: **variable** `ADMIN_USER` (not a secret: GitHub masks every
+  occurrence of a secret's value in logs, and "admin" appeared all over test names) and
+  **secret** `ADMIN_PASSWORD`. `Settings` rejects empty credentials (`min_length=1`), because an
+  unset secret/variable reaches the job as an empty string.
+  PRs from forks get no secrets, so their `local-suite` fails at config (acceptable here).
+- Actions pinned by **full commit SHA** with a `# vX.Y.Z` comment; Dependabot updates them
+  weekly (grouped). Verified with actionlint. No caching of Playwright browsers or Docker
+  images (Playwright's own advice; restoring costs about as much as downloading).
+- Branch protection: a **ruleset** for `main` + `develop` (PR required, 0 approvals since the
+  user works alone, required check `local-suite`, no force-push, no deletion), created after
+  the first successful `local-suite` run (GitHub only offers checks that ran recently).
 
 ## Scope
 **Phase 1 (base):** structure, config/env, `mutating` guard, API client, infrastructure +

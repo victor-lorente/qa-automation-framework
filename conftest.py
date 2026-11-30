@@ -1,8 +1,9 @@
-"""Global pytest configuration: environment selection, settings, safety guards."""
+"""Global pytest configuration: environment selection, settings, safety guards, report labels."""
 
 import re
 from pathlib import Path
 
+import allure
 import pytest
 from pydantic import ValidationError
 
@@ -120,3 +121,52 @@ def settings(pytestconfig: pytest.Config) -> Settings:
 def base_url(settings: Settings) -> str:
     """Overrides pytest-playwright's fixture so page.goto("/admin") uses our config."""
     return settings.app_url
+
+
+# --- Allure ----------------------------------------------------------------------------
+# Gherkin stays tool-agnostic: our existing markers are translated into Allure labels here,
+# instead of writing @allure.* tags in the .feature files.
+
+LAYERS = ("api", "ui", "hybrid")
+SUITES = ("infrastructure", "login", "validation")
+
+
+def pytest_bdd_before_scenario(request: pytest.FixtureRequest) -> None:
+    """Runs once the scenario's Allure result exists (an autouse fixture would be too early)."""
+    names = {marker.name for marker in request.node.iter_markers()}
+    for layer in LAYERS:
+        if layer in names:
+            allure.dynamic.label("layer", layer)
+    for suite in SUITES:
+        if suite in names:
+            allure.dynamic.parent_suite(suite)
+    for scenario_id in sorted(n for n in names if re.fullmatch(r"QA-\d+", n)):
+        allure.dynamic.label("scenario_id", scenario_id)
+
+
+def pytest_bdd_step_error(request: pytest.FixtureRequest, step, exception) -> None:  # noqa: ANN001
+    """UI step failed: attach a screenshot named after that step to the test's Allure result.
+
+    Never for API-only tests: requesting `page` would launch a browser just for the picture.
+    """
+    if "page" not in request.fixturenames:
+        return
+    try:
+        page = request.getfixturevalue("page")
+        allure.attach(
+            page.screenshot(full_page=True),
+            name=f"Failed step: {step.name}",
+            attachment_type=allure.attachment_type.PNG,
+        )
+    except Exception:  # a broken screenshot must never hide the original failure
+        pass
+
+
+def pytest_sessionfinish(session: pytest.Session) -> None:
+    """Allure 'Environment' widget: only non-secret values."""
+    settings = session.config.stash.get(SETTINGS_KEY, None)
+    results = Path(session.config.rootpath, "reports", "allure-results")
+    if settings and results.is_dir():
+        (results / "environment.properties").write_text(
+            f"Environment={settings.env}\nApp.URL={settings.app_url}\n", encoding="utf-8"
+        )

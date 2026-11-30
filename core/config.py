@@ -14,7 +14,7 @@ Source priority (highest first), provided by pydantic-settings:
 from pathlib import Path
 from typing import Literal
 
-from pydantic import HttpUrl, SecretStr
+from pydantic import Field, HttpUrl, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -39,8 +39,10 @@ class Settings(BaseSettings):
 
     env: Environment = "local"
     base_url: HttpUrl | None = None  # optional explicit override of DEFAULT_URLS
-    admin_user: str  # required, no default
-    admin_password: SecretStr  # required, masked in repr/logs/tracebacks
+    # Required, no default, and never empty: an unset CI secret/variable arrives as "", which
+    # must stop the run at start-up instead of surfacing later as a failed login.
+    admin_user: str = Field(min_length=1)
+    admin_password: SecretStr = Field(min_length=1)  # masked in repr/logs/tracebacks
 
     @property
     def app_url(self) -> str:

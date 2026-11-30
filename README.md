@@ -1,10 +1,13 @@
 # QA Automation Framework
 
+[![CI](https://github.com/victor-lorente/qa-automation-framework/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/victor-lorente/qa-automation-framework/actions/workflows/ci.yml)
+[![Allure report](https://img.shields.io/badge/Allure-live%20report-orange)](https://victor-lorente.github.io/qa-automation-framework/)
+
 Test automation framework built with **pytest**, **pytest-bdd** (Gherkin) and **Playwright for Python**,
 covering API, UI and hybrid (API + UI) scenarios against a real multi-service web application.
 
-> Status: **Phase 1 in progress**. Configuration, environment handling and the local test environment
-> are in place; API clients, Page Objects and the first scenarios are being added.
+> Status: **Phase 1 complete** (API, UI and hybrid scenarios, CI and a published Allure report).
+> Phase 2 adds parallel runs, accessibility checks and more scenarios.
 
 ## Highlights
 
@@ -16,6 +19,11 @@ covering API, UI and hybrid (API + UI) scenarios against a real multi-service we
 - **Fail-fast configuration**: typed, validated settings (pydantic-settings); a wrong environment or
   missing credentials stops the run before any browser opens.
 - **Reproducible test environment**: the application runs from published Docker images pinned by digest.
+- **Known bugs documented as tests**: strict `xfail` markers describe the expected behaviour and fail
+  the run once the bug is fixed.
+- **CI with a hermetic gate**: every pull request runs the full suite against the pinned Docker
+  environment; the public site is monitored separately and its
+  [Allure report](https://victor-lorente.github.io/qa-automation-framework/) is published with history.
 
 ## Tech stack
 
@@ -25,9 +33,9 @@ covering API, UI and hybrid (API + UI) scenarios against a real multi-service we
 | BDD | pytest-bdd |
 | Browser and API automation | Playwright for Python (`APIRequestContext` for API) |
 | Configuration | pydantic-settings + `.env` |
-| Reporting | pytest-html |
+| Reporting | Allure Report 3 (published on GitHub Pages) + pytest-html (quick local report) |
 | Test environment | Docker Compose |
-| CI | GitHub Actions (planned) |
+| CI | GitHub Actions (SHA-pinned actions, Dependabot) |
 
 ## System under test
 
@@ -55,13 +63,14 @@ Spring Boot services and a Next.js front end, built for practising testing.
 
 - Python 3.13
 - `make`
+- Node.js >= 22.18 (see `.nvmrc`; only for the Allure report CLI)
 - For the local environment: a Docker Engine with Compose v2, e.g. Docker Desktop, OrbStack or Colima.
   On Windows, use WSL2.
 
 ### Setup
 
 ```bash
-make install             # venv, pinned dependencies, Chromium
+make install             # venv, pinned dependencies, Chromium, Allure CLI
 cp .env.example .env     # default values work for the local environment
 ```
 
@@ -82,10 +91,22 @@ make app-down     # when you are done
 ### Report
 
 ```bash
-make report       # opens reports/report.html
+make report       # pytest-html: opens reports/report.html (Python only)
+make allure-open  # Allure: builds and serves reports/allure-report (needs Node)
 ```
 
 Run `make help` to list every target.
+
+## Continuous integration
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and push to
+`develop`/`main`, nightly, and on demand:
+
+| Job | What it does | Blocks merges? |
+|-----|--------------|----------------|
+| `local-suite` | Starts the pinned application in Docker on the runner and runs the **full** suite | **Yes** (required check) |
+| `remote-suite` | Runs the read-only suite against the public site and builds the Allure report | No: it monitors a site this repository does not control |
+| `publish-report` | Publishes the remote Allure report, with history, to GitHub Pages (from `develop` only) | No |
 
 ## Configuration
 

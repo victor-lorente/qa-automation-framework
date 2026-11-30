@@ -1,0 +1,140 @@
+name: CI
+
+# Strategy (see CLAUDE.md "CI"):
+# - local-suite is the REQUIRED check: the SUT pinned by digest runs in Docker on the runner,
+#   so a merge only depends on things this repository controls. Full suite, incl. @mutating.
+# - remote-suite is a NON-blocking monitor of the shared public site, which follows RBP trunk
+#   and can change without notice. Its Allure report (with history) is published to Pages.
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+  schedule:
+    - cron: "17 4 * * *" # nightly (UTC), off the top of the hour; runs on the default branch (develop)
+  workflow_dispatch:
+
+permissions:
+  contents: read # every other permission is "none" unless a job asks for it
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }} # never cancel runs on develop/main
+
+jobs:
+  local-suite:
+    # REQUIRED check: keep this job name stable and never add an `if:` (a skipped job reports success).
+    name: local-suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install dependencies, Chromium and Allure CLI
+        run: make install
+      - name: Start the SUT (pinned images, waits for healthchecks)
+        run: make app-up
+      - name: Full suite against the local SUT
+        env:
+          ADMIN_USER: ${{ secrets.ADMIN_USER }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+        run: make test-local
+      - name: Container logs
+        if: failure()
+        run: make app-logs
+      - name: Build Allure report
+        if: always()
+        run: make allure-report
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: local-reports
+          path: reports/
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Stop the SUT
+        if: always()
+        run: make app-down
+
+  remote-suite:
+    # NOT required: a monitor of the public site. A red run means "the public site changed or
+    # is down", not "this pull request is broken".
+    name: remote-suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install dependencies, Chromium and Allure CLI
+        run: make install
+      - name: Read-only suite against the public site
+        env:
+          ADMIN_USER: ${{ secrets.ADMIN_USER }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          # One retry, for network blips only. Assertion failures (e.g. a contract change) still fail.
+          PYTEST_ADDOPTS: >-
+            --reruns 1
+            --only-rerun TimeoutError
+            --only-rerun ECONNRESET
+            --only-rerun ETIMEDOUT
+            --only-rerun net::ERR_
+        run: make test-remote
+      - name: Restore Allure history from the published report
+        if: always()
+        run: |
+          pages_url="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}"
+          curl -fsSL "$pages_url/history.jsonl" -o reports/history.jsonl || echo "No previous history (first run)"
+      - name: Build Allure report (history included)
+        if: always()
+        run: |
+          make allure-report
+          cp reports/history.jsonl reports/allure-report/history.jsonl || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: remote-reports
+          path: reports/
+          retention-days: 7
+          if-no-files-found: ignore
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: always() && github.ref == 'refs/heads/develop' && github.event_name != 'pull_request'
+        with:
+          path: reports/allure-report
+          retention-days: 7
+
+  publish-report:
+    # Only from develop (push, nightly, manual); never from pull requests.
+    name: publish-report
+    needs: remote-suite
+    if: always() && github.ref == 'refs/heads/develop' && github.event_name != 'pull_request' && needs.remote-suite.result != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write # deploy to GitHub Pages
+      id-token: write # OIDC token required by deploy-pages
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

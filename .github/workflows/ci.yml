@@ -45,7 +45,7 @@ jobs:
         run: make app-up
       - name: Full suite against the local SUT
         env:
-          ADMIN_USER: ${{ secrets.ADMIN_USER }}
+          ADMIN_USER: ${{ vars.ADMIN_USER }} # not secret: a secret "admin" gets masked all over the logs
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
         run: make test-local
       - name: Container logs
@@ -86,15 +86,17 @@ jobs:
         run: make install
       - name: Read-only suite against the public site
         env:
-          ADMIN_USER: ${{ secrets.ADMIN_USER }}
+          ADMIN_USER: ${{ vars.ADMIN_USER }} # not secret: a secret "admin" gets masked all over the logs
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
-          # One retry, for network blips only. Assertion failures (e.g. a contract change) still fail.
+          # One retry, for transient infrastructure errors only: network blips and gateway/availability
+          # errors (502/503/504, as seen on 2026-11-30). Other failures (e.g. a contract change) still fail.
           PYTEST_ADDOPTS: >-
             --reruns 1
             --only-rerun TimeoutError
             --only-rerun ECONNRESET
             --only-rerun ETIMEDOUT
             --only-rerun net::ERR_
+            --only-rerun "got 50[234] "
         run: make test-remote
       - name: Restore Allure history from the published report
         if: always()

@@ -301,9 +301,11 @@ Decision (Nov 2026, after research): **a hermetic gate plus an external monitor*
   job reports success) and never rename it (the ruleset references the job name).
 - **`remote-suite` = NON-blocking monitor** of the public site (it follows RBP trunk and can
   change without notice, as on 2026-11-26). One retry for transient infrastructure errors only
-  (`--reruns 1 --only-rerun TimeoutError|ECONNRESET|ETIMEDOUT|net::ERR_|"got 50[234] "`;
-  the 502 pattern matches `expect_status` messages, added after a Cloudflare 502 on 2026-11-30),
-  never for other assertion failures.
+  (`--reruns 1 --reruns-delay 15 --only-rerun TimeoutError|ECONNRESET|ETIMEDOUT|net::ERR_|"got 50[234] "`;
+  the 502 pattern matches `expect_status` messages, added after a Cloudflare 502 on 2026-11-30;
+  the 15 s delay was added after an immediate retry hit the same 502 on the `auth` service on
+  2026-12-02), never for other assertion failures. Remote failures are monitoring signals:
+  check the public site and the Allure history before touching the tests.
 - `publish-report`: Allure report of the remote suite to GitHub Pages, only from `develop`
   (never from PRs); history restored from the published `history.jsonl` before generating.
 - Reports (pytest-html, Allure, container logs on failure) uploaded as artifacts, 7 days.
